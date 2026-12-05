@@ -1,13 +1,17 @@
 package com.donn.homesecurity;
 
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
 import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.speech.tts.TextToSpeech;
 import android.webkit.JavascriptInterface;
+import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -22,6 +26,8 @@ public class MainActivity extends Activity {
 
     private WebView web;
     private TextToSpeech tts;
+    private ValueCallback<Uri[]> pickCallback;
+    private static final int PICK_PHOTO = 41;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -38,7 +44,24 @@ public class MainActivity extends Activity {
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setAllowFileAccess(true);
         web.setWebViewClient(new WebViewClient());
-        web.setWebChromeClient(new WebChromeClient());
+        web.setWebChromeClient(new WebChromeClient() {
+            // Lets "Change photo" open the phone's photo picker. Only images, one at a time.
+            @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
+                if (pickCallback != null) pickCallback.onReceiveValue(null);
+                pickCallback = callback;
+                Intent pick = new Intent(Intent.ACTION_GET_CONTENT);
+                pick.addCategory(Intent.CATEGORY_OPENABLE);
+                pick.setType("image/*");
+                try {
+                    startActivityForResult(Intent.createChooser(pick, "Choose a photo"), PICK_PHOTO);
+                } catch (ActivityNotFoundException e) {
+                    pickCallback = null;
+                    return false;
+                }
+                return true;
+            }
+        });
         web.setBackgroundColor(0xFF0D1322);
         // Don't let Android's long-press (text selection, menus) interrupt "hold to unlock".
         web.setLongClickable(false);
@@ -49,6 +72,20 @@ public class MainActivity extends Activity {
 
         if (savedInstanceState != null) web.restoreState(savedInstanceState);
         else web.loadUrl("file:///android_asset/index.html");
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == PICK_PHOTO) {
+            if (pickCallback != null) {
+                Uri[] result = null;
+                if (resultCode == RESULT_OK && data != null && data.getData() != null) result = new Uri[] { data.getData() };
+                pickCallback.onReceiveValue(result);
+                pickCallback = null;
+            }
+            return;
+        }
+        super.onActivityResult(requestCode, resultCode, data);
     }
 
     @Override
