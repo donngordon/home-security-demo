@@ -11,6 +11,8 @@ import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.speech.tts.TextToSpeech;
 import android.webkit.JavascriptInterface;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
@@ -28,6 +30,12 @@ public class MainActivity extends Activity {
     private TextToSpeech tts;
     private ValueCallback<Uri[]> pickCallback;
     private static final int PICK_PHOTO = 41;
+    // The app loads the live site, so every change on GitHub reaches the phone the next time the app opens.
+    // If there's no internet, it falls back to the copy built into the app.
+    private static final String LIVE_URL = "https://donngordon.github.io/home-security-demo/";
+    private static final String LIVE_HOST = "donngordon.github.io";
+    private static final String LIVE_PATH = "/home-security-demo/";
+    private static final String OFFLINE_URL = "file:///android_asset/index.html";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -42,8 +50,26 @@ public class MainActivity extends Activity {
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
-        s.setAllowFileAccess(true);
-        web.setWebViewClient(new WebViewClient());
+        s.setAllowFileAccess(false);                 // OWASP M8: the built-in copy loads from android_asset, which still works
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);   // OWASP M5: HTTPS only
+        web.setWebViewClient(new WebViewClient() {
+            // OWASP M5/M8: only our own site opens inside the app; any other link opens in the phone's browser.
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
+                Uri u = req.getUrl();
+                if (isOurs(u)) return false;
+                if ("tel".equals(u.getScheme()) || "https".equals(u.getScheme()) || "mailto".equals(u.getScheme())) {
+                    try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (ActivityNotFoundException ignored) { }
+                }
+                return true;
+            }
+
+            // No internet (or the site is down): show the copy built into the app instead.
+            @Override
+            public void onReceivedError(WebView view, WebResourceRequest req, WebResourceError err) {
+                if (req.isForMainFrame() && !OFFLINE_URL.equals(view.getUrl())) view.loadUrl(OFFLINE_URL);
+            }
+        });
         web.setWebChromeClient(new WebChromeClient() {
             // Lets "Change photo" open the phone's photo picker. Only images, one at a time.
             @Override
@@ -71,7 +97,14 @@ public class MainActivity extends Activity {
         setContentView(web);
 
         if (savedInstanceState != null) web.restoreState(savedInstanceState);
-        else web.loadUrl("file:///android_asset/index.html");
+        else web.loadUrl(LIVE_URL);
+    }
+
+    private static boolean isOurs(Uri u) {
+        if (u == null) return false;
+        if ("file".equals(u.getScheme())) return OFFLINE_URL.equals(u.toString().split("[?#]")[0]);
+        String path = u.getPath() == null ? "/" : u.getPath();
+        return "https".equals(u.getScheme()) && LIVE_HOST.equalsIgnoreCase(u.getHost()) && (path + "/").startsWith(LIVE_PATH);
     }
 
     @Override
